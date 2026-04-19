@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>SAT Solver Visualization — n=5 Boolean Space</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: #eef1f5; color: #222; font-size: 13px;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 300px 1fr 340px;
+    grid-template-rows: auto 1fr 160px;
+    gap: 8px; padding: 8px;
+    height: 100vh;
+  }
+  header {
+    grid-column: 1 / -1;
+    background: linear-gradient(135deg, #2d3e52, #3a506b);
+    color: #fff; padding: 10px 16px; border-radius: 8px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  header h1 { font-size: 16px; font-weight: 600; }
+  header .sub { font-size: 11px; opacity: 0.8; margin-top: 2px; }
+  .panel { background: #fff; border-radius: 8px; padding: 12px; overflow: auto; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  .panel h2 { font-size: 13px; font-weight: 700; margin-bottom: 8px; color: #2d3e52; border-bottom: 2px solid #e0e5ec; padding-bottom: 4px; }
+  .panel h3 { font-size: 12px; font-weight: 600; margin: 10px 0 6px; color: #465a73; }
+
+  button {
+    font-size: 12px; padding: 5px 10px; border: 1px solid #c3cbd4; background: #fff;
+    border-radius: 4px; cursor: pointer; margin: 2px; transition: all 0.1s;
+  }
+  button:hover:not(:disabled) { background: #f3f6fa; border-color: #8a9bb0; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.primary { background: #3a506b; color: #fff; border-color: #3a506b; }
+  button.primary:hover:not(:disabled) { background: #2d3e52; }
+  button.danger { background: #c8553d; color: #fff; border-color: #c8553d; }
+  button.danger:hover:not(:disabled) { background: #a9402f; }
+  button.warn { background: #e8a735; color: #fff; border-color: #e8a735; }
+
+  select { font-size: 12px; padding: 3px; border-radius: 3px; border: 1px solid #c3cbd4; }
+
+  /* Clause Panel */
+  .clause-item {
+    display: flex; align-items: center; padding: 4px 6px; margin: 3px 0;
+    background: #f7f9fc; border-radius: 4px; border-left: 3px solid #999;
+    font-family: "SF Mono", Monaco, monospace; font-size: 12px;
+  }
+  .clause-item.learned { border-left-color: #e8a735; background: #fef8ec; }
+  .clause-item.conflict { border-left-color: #c8553d; background: #fbeae6; animation: pulse 1s infinite; }
+  .clause-item.unit { border-left-color: #2d8659; background: #e7f5ed; }
+  .clause-item.sat { opacity: 0.45; }
+  .clause-item .cid { display: inline-block; width: 28px; color: #8a9bb0; font-weight: 600; }
+  .clause-item .expr { flex: 1; }
+  .clause-item .del { background: none; border: none; color: #c8553d; cursor: pointer; font-size: 14px; padding: 0 4px; }
+  @keyframes pulse { 0%, 100% { background: #fbeae6; } 50% { background: #f7c9be; } }
+
+  .add-clause-row { display: flex; gap: 4px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+  .add-clause-row label { font-family: monospace; font-size: 11px; }
+
+  /* K-map visualization */
+  #viz-panel { display: flex; flex-direction: column; }
+  #kmap-container { flex: 1; display: flex; justify-content: center; align-items: center; }
+  .cell {
+    cursor: pointer; transition: all 0.2s;
+  }
+  .cell:hover { filter: brightness(1.1); }
+  .cell-label { font-family: monospace; font-size: 10px; pointer-events: none; }
+  .axis-label { font-family: monospace; font-size: 11px; font-weight: 600; fill: #465a73; }
+  .axis-header { fill: #2d3e52; font-size: 12px; font-weight: 700; }
+
+  /* State Panel */
+  .assignment-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 6px 0; }
+  .var-cell {
+    text-align: center; padding: 8px 2px; border-radius: 4px; font-family: monospace; font-weight: 600;
+    border: 2px solid #e0e5ec; background: #f7f9fc; cursor: pointer; transition: all 0.15s;
+  }
+  .var-cell .vname { font-size: 10px; color: #8a9bb0; }
+  .var-cell .vval { font-size: 18px; margin: 2px 0; }
+  .var-cell .vmeta { font-size: 9px; color: #8a9bb0; }
+  .var-cell.assigned-1 { background: #e7f5ed; border-color: #2d8659; color: #2d8659; }
+  .var-cell.assigned-0 { background: #fdefe8; border-color: #c8553d; color: #c8553d; }
+  .var-cell.decision { border-width: 3px; }
+  .var-cell.implied { border-style: dashed; }
+
+  .trail-table { width: 100%; font-size: 11px; margin-top: 6px; border-collapse: collapse; }
+  .trail-table th { background: #f3f6fa; padding: 4px; text-align: left; font-weight: 600; }
+  .trail-table td { padding: 3px 4px; border-top: 1px solid #e0e5ec; font-family: monospace; }
+  .trail-table tr.current-level { background: #fef8ec; }
+
+  /* Implication Graph */
+  .impl-node { cursor: pointer; }
+  .impl-edge { stroke: #8a9bb0; stroke-width: 1.5; fill: none; marker-end: url(#arrow); }
+  .impl-edge.resolve { stroke: #e8a735; stroke-width: 2.5; }
+
+  /* Log */
+  #log-panel { grid-column: 1 / -1; }
+  #log {
+    font-family: "SF Mono", Monaco, monospace; font-size: 11px; line-height: 1.4;
+    max-height: 100px; overflow-y: auto;
+  }
+  .log-entry { padding: 2px 4px; border-bottom: 1px solid #f0f3f7; }
+  .log-entry .t { color: #8a9bb0; margin-right: 8px; }
+  .log-entry.info .m { color: #465a73; }
+  .log-entry.decide .m { color: #3a506b; font-weight: 600; }
+  .log-entry.imply .m { color: #2d8659; }
+  .log-entry.conflict .m { color: #c8553d; font-weight: 600; }
+  .log-entry.learn .m { color: #e8a735; font-weight: 600; }
+  .log-entry.resolve .m { color: #7a4fa0; }
+  .log-entry.backtrack .m { color: #465a73; font-style: italic; }
+
+  /* Tooltip */
+  .kmap-tooltip {
+    position: absolute; background: rgba(30,40,55,0.95); color: #fff; padding: 6px 10px;
+    border-radius: 4px; font-size: 11px; pointer-events: none; white-space: nowrap;
+    font-family: monospace; z-index: 100;
+  }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 8px; font-size: 11px; }
+  .legend-item { display: flex; align-items: center; gap: 4px; }
+  .legend-swatch { width: 14px; height: 14px; border: 1px solid #888; border-radius: 2px; }
+
+  hr { border: none; border-top: 1px solid #e0e5ec; margin: 10px 0; }
+
+  .help-text { font-size: 11px; color: #8a9bb0; line-height: 1.4; margin: 4px 0; }
+  .help-text code { background: #f3f6fa; padding: 1px 4px; border-radius: 2px; font-family: monospace; }
+
+  details { margin-top: 8px; }
+  details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #465a73; padding: 3px 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>SAT Solver Visualization — n=5 Boolean Space</h1>
+      <div class="sub">Clauses · Decisions · Implications · Resolutions · Learnings 的幾何可視化（4×8 K-map，Gray code 相鄰格差 1 bit）</div>
+    </div>
+    <div>
+      <button id="btn-example">載入範例</button>
+      <button id="btn-reset" class="danger">重置</button>
+    </div>
+  </header>
+
+  <!-- Left: Clause management -->
+  <section id="clauses-panel" class="panel">
+    <h2>子句（Clauses）</h2>
+    <div id="clause-list"></div>
+
+    <h3>新增子句</h3>
+    <div id="add-clause-row" class="add-clause-row"></div>
+    <button id="btn-add-clause" class="primary">加入子句</button>
+
+    <details>
+      <summary>說明</summary>
+      <div class="help-text">
+        每變數可設 <code>—</code>（不在子句中）、<code>x</code>（正）、<code>¬x</code>（負）。<br>
+        子句在 Boolean space 中消除「所有 literal 都為假」的 subcube。<br>
+        k-literal 子句 → 消除 2^(5-k) 個 minterm。
+      </div>
+    </details>
+  </section>
+
+  <!-- Center: K-map + Implication graph -->
+  <section id="viz-panel" class="panel">
+    <h2>Boolean Space（5D hypercube as 4×8 K-map）</h2>
+    <div id="kmap-container">
+      <svg id="kmap" width="720" height="520"></svg>
+    </div>
+    <div class="legend">
+      <div class="legend-item"><div class="legend-swatch" style="background:#fff"></div>未賦值</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#e7f5ed"></div>與當前賦值一致</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#d5dae1"></div>不一致（已排除）</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#fbeae6"></div>被某子句消除</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:#2d8659; border:none"></div>滿足所有子句</div>
+      <div class="legend-item"><div class="legend-swatch" style="background:none; border:2px solid #e8a735"></div>Learned clause 區域</div>
+    </div>
+  </section>
+
+  <!-- Right: State + Actions -->
+  <section id="state-panel" class="panel">
+    <h2>狀態 &amp; 動作</h2>
+
+    <h3>當前賦值</h3>
+    <div id="assignment" class="assignment-row"></div>
+
+    <h3>決策 / 動作</h3>
+    <div id="decide-buttons"></div>
+    <div style="margin-top:6px;">
+      <button id="btn-propagate" class="primary">Unit Propagate</button>
+      <button id="btn-analyze" class="warn" disabled>分析衝突 + 學習</button>
+      <button id="btn-backtrack">回跳</button>
+    </div>
+
+    <h3>Trail（決策 / 蘊涵堆疊）</h3>
+    <div id="trail-container">
+      <table class="trail-table" id="trail-table">
+        <thead><tr><th>Lvl</th><th>變數</th><th>值</th><th>原因</th></tr></thead>
+        <tbody id="trail-body"></tbody>
+      </table>
+    </div>
+
+    <h3>Implication Graph</h3>
+    <svg id="impl-graph" width="310" height="180"></svg>
+  </section>
+
+  <!-- Bottom: Log -->
+  <footer id="log-panel" class="panel">
+    <h2>事件日誌</h2>
+    <div id="log"></div>
+  </footer>
+</div>
+
+<div id="tooltip" class="kmap-tooltip" style="display:none;"></div>
+
+<script>
+"use strict";
+
+// ============================================================
+//  Boolean space state + SAT solver core
+// ============================================================
+const N = 5;                                   // variables x1..x5
+const NUM_MINTERMS = 1 << N;                  // 32
+const GRAY2 = [0, 1, 3, 2];                   // 2-bit Gray code (for x1x2 columns)
+const GRAY3 = [0, 1, 3, 2, 6, 7, 5, 4];       // 3-bit Gray code (for x3x4x5 rows)
+
+// minterm bit layout: bit4=x1, bit3=x2, bit2=x3, bit1=x4, bit0=x5
+function mintermAt(col, row) {
+  const x12 = GRAY2[col];       // 2 bits: x1 (high), x2 (low)
+  const x345 = GRAY3[row];      // 3 bits: x3 (high), x4 (mid), x5 (low)
+  return (x12 << 3) | x345;
+}
+function mintermBits(m) {
+  return [(m>>4)&1, (m>>3)&1, (m>>2)&1, (m>>1)&1, m&1]; // x1..x5
+}
+function mintermStr(m) {
+  return mintermBits(m).join("");
+}
+
+const state = {
+  clauses: [],                                // {id, lits:[{v,neg}], learned}
+  nextClauseId: 1,
+  assignment: [null, null, null, null, null], // null | 0 | 1 for x1..x5
+  trail: [],                                  // {var, val, level, reason:null|clauseId}
+  decisionLevel: 0,
+  conflictClauseId: null,
+  lastLearned: null,          // newest learned clause literals (for highlight)
+  resolveHighlight: [],       // clauseIds involved in current conflict analysis
+};
+
+// ---- Clause helpers ----
+function clauseToString(c) {
+  if (c.lits.length === 0) return "⊥ (empty)";
+  return "(" + c.lits.map(l => (l.neg ? "¬" : "") + "x" + l.v).join(" ∨ ") + ")";
+}
+function clauseSatByMinterm(c, m) {
+  const bits = mintermBits(m);
+  return c.lits.some(l => {
+    const bv = bits[l.v - 1];
+    return l.neg ? bv === 0 : bv === 1;
+  });
+}
+// Evaluate a clause under partial assignment.
+// Returns: "sat" | "unsat" | {unit: lit} | "unresolved"
+function evalClause(c, assign) {
+  const un = [];
+  for (const l of c.lits) {
+    const a = assign[l.v - 1];
+    if (a === null) { un.push(l); continue; }
+    if ((l.neg && a === 0) || (!l.neg && a === 1)) return "sat";
+  }
+  if (un.length === 0) return "unsat";
+  if (un.length === 1) return { unit: un[0] };
+  return "unresolved";
+}
+
+// ---- Unit propagation ----
+function propagate() {
+  // Returns true if conflict occurs.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const c of state.clauses) {
+      const res = evalClause(c, state.assignment);
+      if (res === "unsat") {
+        state.conflictClauseId = c.id;
+        log("conflict", `Conflict! 子句 C${c.id} = ${clauseToString(c)} 全為假`);
+        return true;
+      }
+      if (typeof res === "object") {
+        const lit = res.unit;
+        const val = lit.neg ? 0 : 1;
+        state.assignment[lit.v - 1] = val;
+        state.trail.push({
+          var: lit.v, val, level: state.decisionLevel, reason: c.id,
+        });
+        log("imply", `x${lit.v}=${val} 由 C${c.id} ${clauseToString(c)} 蘊涵 (lvl ${state.decisionLevel})`);
+        changed = true;
+      }
+    }
+  }
+  return false;
+}
+
+// ---- Decision ----
+function decide(v, val) {
+  if (state.assignment[v - 1] !== null) {
+    log("info", `x${v} 已被賦值為 ${state.assignment[v-1]}，無法決策`);
+    return;
+  }
+  if (state.conflictClauseId !== null) {
+    log("info", "存在未解決的衝突，請先分析衝突或回跳");
+    return;
+  }
+  state.decisionLevel++;
+  state.assignment[v - 1] = val;
+  state.trail.push({ var: v, val, level: state.decisionLevel, reason: null });
+  log("decide", `決策 x${v}=${val} @ lvl ${state.decisionLevel}`);
+  render();
+}
+
+// ---- 1-UIP Conflict Analysis ----
+function analyzeConflict() {
+  if (state.conflictClauseId === null) return;
+  const conflictC = state.clauses.find(c => c.id === state.conflictClauseId);
+  log("resolve", `開始衝突分析（1-UIP）從 C${conflictC.id} = ${clauseToString(conflictC)}`);
+
+  // Represent current learnt set as literal map: var -> neg?
+  // Start from conflict clause's literals.
+  let learnt = new Map();
+  const involved = new Set([conflictC.id]);
+  for (const l of conflictC.lits) learnt.set(l.v, l.neg);
+
+  // Count of literals at current decision level in learnt
+  const curLvl = state.decisionLevel;
+  function atCurLvl(v) {
+    const t = state.trail.find(e => e.var === v);
+    return t && t.level === curLvl;
+  }
+  function countCurLvl() {
+    let n = 0;
+    for (const v of learnt.keys()) if (atCurLvl(v)) n++;
+    return n;
+  }
+
+  // Walk trail backward, resolving with reason clauses
+  let trailPos = state.trail.length - 1;
+  while (countCurLvl() > 1) {
+    // Find latest trail entry whose var is in learnt and has a reason
+    while (trailPos >= 0) {
+      const t = state.trail[trailPos];
+      if (t.level === curLvl && learnt.has(t.var) && t.reason !== null) break;
+      trailPos--;
+    }
+    if (trailPos < 0) break;
+    const t = state.trail[trailPos];
+    const reason = state.clauses.find(c => c.id === t.reason);
+    involved.add(reason.id);
+    log("resolve", `Resolve with C${reason.id} = ${clauseToString(reason)} on x${t.var}`);
+
+    // Resolve: remove literal on t.var from learnt, add other lits from reason
+    learnt.delete(t.var);
+    for (const l of reason.lits) {
+      if (l.v === t.var) continue;
+      if (!learnt.has(l.v)) learnt.set(l.v, l.neg);
+    }
+    trailPos--;
+  }
+
+  // Build learned clause literals (preserve sign)
+  const lits = Array.from(learnt.entries()).map(([v, neg]) => ({ v, neg }));
+  const learned = { id: state.nextClauseId++, lits, learned: true };
+  state.clauses.push(learned);
+  state.lastLearned = learned.id;
+  state.resolveHighlight = Array.from(involved);
+  log("learn", `Learned C${learned.id} = ${clauseToString(learned)} （消除 2^(${N - lits.length})=${1 << (N - lits.length)} 個 minterm）`);
+
+  // Compute backjump level = 2nd highest level in learnt (or 0 if unit)
+  let levels = lits.map(l => {
+    const t = state.trail.find(e => e.var === l.v);
+    return t ? t.level : 0;
+  }).sort((a, b) => b - a);
+  let bjLvl = levels.length > 1 ? levels[1] : 0;
+  log("backtrack", `Non-chronological backjump to level ${bjLvl}`);
+  backjumpTo(bjLvl);
+
+  state.conflictClauseId = null;
+
+  // Apply learned clause via unit propagation at new level
+  propagate();
+  render();
+}
+
+function backjumpTo(lvl) {
+  while (state.trail.length > 0 && state.trail[state.trail.length - 1].level > lvl) {
+    const t = state.trail.pop();
+    state.assignment[t.var - 1] = null;
+  }
+  state.decisionLevel = lvl;
+  state.conflictClauseId = null;
+}
+
+function backtrackOne() {
+  // Undo last decision + its implications
+  if (state.trail.length === 0) { log("info", "Trail 為空"); return; }
+  const lvl = state.decisionLevel;
+  if (lvl === 0) {
+    // undo unit-propagations at level 0
+    while (state.trail.length > 0) {
+      const t = state.trail.pop();
+      state.assignment[t.var - 1] = null;
+    }
+    log("backtrack", "回跳至 level 0（清空）");
+  } else {
+    backjumpTo(lvl - 1);
+    log("backtrack", `回跳至 level ${lvl - 1}`);
+  }
+  state.conflictClauseId = null;
+  state.resolveHighlight = [];
+  render();
+}
+
+function reset() {
+  state.clauses = [];
+  state.nextClauseId = 1;
+  state.assignment = [null, null, null, null, null];
+  state.trail = [];
+  state.decisionLevel = 0;
+  state.conflictClauseId = null;
+  state.lastLearned = null;
+  state.resolveHighlight = [];
+  document.getElementById("log").innerHTML = "";
+  log("info", "已重置");
+  render();
+}
+
+function loadExample() {
+  reset();
+  // 設計：x1=1 會透過 x2=1, x3=1 產生 C3 衝突 → 1-UIP resolution → learned (¬x1)
+  // x4, x5 保持獨立，讓回跳後還有事可做。
+  const ex = [
+    [{v:1,neg:true},{v:2,neg:false}],                // C1: ¬x1 ∨ x2   (x1 ⇒ x2)
+    [{v:2,neg:true},{v:3,neg:false}],                // C2: ¬x2 ∨ x3   (x2 ⇒ x3)
+    [{v:1,neg:true},{v:3,neg:true}],                 // C3: ¬x1 ∨ ¬x3  (不能 x1 ∧ x3)
+    [{v:4,neg:false},{v:5,neg:false}],               // C4: x4 ∨ x5    (x4, x5 至少一)
+    [{v:4,neg:true},{v:5,neg:true}],                 // C5: ¬x4 ∨ ¬x5  (不能兩個都 1)
+  ];
+  for (const lits of ex) {
+    state.clauses.push({ id: state.nextClauseId++, lits, learned: false });
+  }
+  log("info", "範例載入完成（5 子句）");
+  log("info", "步驟 1/4: 點『x1=1』做決策");
+  log("info", "步驟 2/4: 點『Unit Propagate』→ 會產生衝突");
+  log("info", "步驟 3/4: 點『分析衝突 + 學習』→ 看 resolution 推導 + 學到 (¬x1)");
+  log("info", "步驟 4/4: 回跳後自動傳播 x1=0，剩下 x4/x5 可自由決策");
+  render();
+}
+
+// ============================================================
+//  Logging
+// ============================================================
+function log(kind, msg) {
+  const div = document.getElementById("log");
+  const e = document.createElement("div");
+  e.className = "log-entry " + kind;
+  const t = new Date().toLocaleTimeString("en-GB", {hour12:false});
+  e.innerHTML = `<span class="t">${t}</span><span class="m">${msg}</span>`;
+  div.prepend(e);
+}
+
+// ============================================================
+//  Rendering
+// ============================================================
+function render() {
+  renderClauseList();
+  renderAddClauseRow();
+  renderAssignment();
+  renderDecideButtons();
+  renderTrail();
+  renderKmap();
+  renderImplGraph();
+  document.getElementById("btn-analyze").disabled = (state.conflictClauseId === null);
+}
+
+function renderClauseList() {
+  const el = document.getElementById("clause-list");
+  el.innerHTML = "";
+  if (state.clauses.length === 0) {
+    el.innerHTML = '<div class="help-text">目前沒有子句。點「載入範例」或自行新增。</div>';
+    return;
+  }
+  for (const c of state.clauses) {
+    const s = evalClause(c, state.assignment);
+    const statusClass = (s === "sat") ? "sat"
+      : (s === "unsat") ? "conflict"
+      : (typeof s === "object") ? "unit"
+      : "";
+    const isLearned = c.learned ? "learned" : "";
+    const row = document.createElement("div");
+    row.className = `clause-item ${statusClass} ${isLearned}`;
+    row.innerHTML = `
+      <span class="cid">C${c.id}</span>
+      <span class="expr">${clauseToString(c)}</span>
+      <button class="del" title="刪除">×</button>
+    `;
+    row.querySelector(".del").onclick = () => {
+      state.clauses = state.clauses.filter(x => x.id !== c.id);
+      log("info", `刪除 C${c.id}`);
+      render();
+    };
+    el.appendChild(row);
+  }
+}
+
+function renderAddClauseRow() {
+  const el = document.getElementById("add-clause-row");
+  if (el.childElementCount === N) return;
+  el.innerHTML = "";
+  for (let v = 1; v <= N; v++) {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `<label>x${v}:</label>`;
+    const sel = document.createElement("select");
+    sel.id = `lit-${v}`;
+    sel.innerHTML = `
+      <option value="none">—</option>
+      <option value="pos">x${v}</option>
+      <option value="neg">¬x${v}</option>
+    `;
+    wrap.appendChild(sel);
+    el.appendChild(wrap);
+  }
+}
+
+function renderAssignment() {
+  const el = document.getElementById("assignment");
+  el.innerHTML = "";
+  for (let v = 1; v <= N; v++) {
+    const a = state.assignment[v - 1];
+    const t = state.trail.find(e => e.var === v);
+    let cls = "var-cell";
+    let meta = "";
+    if (a !== null) {
+      cls += " assigned-" + a;
+      if (t) {
+        cls += t.reason === null ? " decision" : " implied";
+        meta = `lvl ${t.level} · ${t.reason === null ? "decision" : "C" + t.reason}`;
+      }
+    } else {
+      meta = "unassigned";
+    }
+    const cell = document.createElement("div");
+    cell.className = cls;
+    cell.innerHTML = `
+      <div class="vname">x${v}</div>
+      <div class="vval">${a === null ? "?" : a}</div>
+      <div class="vmeta">${meta}</div>
+    `;
+    el.appendChild(cell);
+  }
+}
+
+function renderDecideButtons() {
+  const el = document.getElementById("decide-buttons");
+  el.innerHTML = "";
+  for (let v = 1; v <= N; v++) {
+    if (state.assignment[v - 1] !== null) continue;
+    const wrap = document.createElement("span");
+    wrap.style.marginRight = "4px";
+    wrap.innerHTML = `
+      <button data-v="${v}" data-val="0">x${v}=0</button>
+      <button data-v="${v}" data-val="1">x${v}=1</button>
+    `;
+    wrap.querySelectorAll("button").forEach(b => {
+      b.onclick = () => decide(+b.dataset.v, +b.dataset.val);
+    });
+    el.appendChild(wrap);
+  }
+  if (el.childElementCount === 0) {
+    el.innerHTML = '<div class="help-text">所有變數已賦值</div>';
+  }
+}
+
+function renderTrail() {
+  const body = document.getElementById("trail-body");
+  body.innerHTML = "";
+  for (const t of state.trail) {
+    const tr = document.createElement("tr");
+    if (t.level === state.decisionLevel && state.decisionLevel > 0) tr.classList.add("current-level");
+    tr.innerHTML = `
+      <td>${t.level}</td>
+      <td>x${t.var}</td>
+      <td>${t.val}</td>
+      <td>${t.reason === null ? "<b>decide</b>" : "C"+t.reason}</td>
+    `;
+    body.appendChild(tr);
+  }
+  if (state.trail.length === 0) {
+    body.innerHTML = '<tr><td colspan="4" style="color:#8a9bb0">(empty)</td></tr>';
+  }
+}
+
+// ---- K-map rendering ----
+const KMAP_COLS = 4, KMAP_ROWS = 8;
+const CELL_W = 72, CELL_H = 48;
+const KMAP_OFFSET_X = 110, KMAP_OFFSET_Y = 80;
+
+// Clause color palette
+const CLAUSE_COLORS = [
+  "#c8553d", "#7a4fa0", "#3a9ed8", "#2d8659", "#d8812d",
+  "#b33a6b", "#4f7aa0", "#8a9b3a", "#a04f7a", "#3a8a9b",
+];
+function clauseColor(c, idx) {
+  return c.learned ? "#e8a735" : CLAUSE_COLORS[idx % CLAUSE_COLORS.length];
+}
+
+function renderKmap() {
+  const svg = document.getElementById("kmap");
+  svg.innerHTML = `
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a9bb0"/>
+      </marker>
+    </defs>
+  `;
+
+  // Header labels (x1x2 cols)
+  svg.innerHTML += `<text x="${KMAP_OFFSET_X - 55}" y="${KMAP_OFFSET_Y - 45}" class="axis-header">x1x2 →</text>`;
+  svg.innerHTML += `<text x="${KMAP_OFFSET_X - 70}" y="${KMAP_OFFSET_Y + 20}" class="axis-header">x3x4x5</text>`;
+  svg.innerHTML += `<text x="${KMAP_OFFSET_X - 70}" y="${KMAP_OFFSET_Y + 35}" class="axis-header">↓</text>`;
+
+  for (let c = 0; c < KMAP_COLS; c++) {
+    const label = GRAY2[c].toString(2).padStart(2, "0");
+    const x = KMAP_OFFSET_X + c * CELL_W + CELL_W / 2;
+    svg.innerHTML += `<text x="${x}" y="${KMAP_OFFSET_Y - 8}" class="axis-label" text-anchor="middle">${label}</text>`;
+  }
+  for (let r = 0; r < KMAP_ROWS; r++) {
+    const label = GRAY3[r].toString(2).padStart(3, "0");
+    const y = KMAP_OFFSET_Y + r * CELL_H + CELL_H / 2 + 4;
+    svg.innerHTML += `<text x="${KMAP_OFFSET_X - 8}" y="${y}" class="axis-label" text-anchor="end">${label}</text>`;
+  }
+
+  // Precompute which clauses eliminate which minterms (clause violated => those cells)
+  const clauseElims = state.clauses.map(c => {
+    const elim = [];
+    for (let m = 0; m < NUM_MINTERMS; m++) {
+      if (!clauseSatByMinterm(c, m)) elim.push(m);
+    }
+    return elim;
+  });
+
+  // Determine cell classification
+  for (let col = 0; col < KMAP_COLS; col++) {
+    for (let r = 0; r < KMAP_ROWS; r++) {
+      const m = mintermAt(col, r);
+      const bits = mintermBits(m);
+      const x = KMAP_OFFSET_X + col * CELL_W;
+      const y = KMAP_OFFSET_Y + r * CELL_H;
+
+      // Is cell consistent with current assignment?
+      let consistentWithAssign = true;
+      for (let v = 0; v < N; v++) {
+        if (state.assignment[v] !== null && state.assignment[v] !== bits[v]) {
+          consistentWithAssign = false; break;
+        }
+      }
+
+      // Does any clause eliminate this cell?
+      let eliminatingClauses = [];
+      for (let ci = 0; ci < state.clauses.length; ci++) {
+        if (clauseElims[ci].includes(m)) eliminatingClauses.push(ci);
+      }
+
+      // Does cell satisfy all clauses?
+      const satisfiesAll = state.clauses.length > 0 && eliminatingClauses.length === 0;
+
+      // Base fill
+      let fill = "#ffffff";
+      if (!consistentWithAssign) fill = "#d5dae1";
+      else if (eliminatingClauses.length > 0) fill = "#fbeae6";
+      else if (consistentWithAssign && satisfiesAll && state.assignment.every(a => a !== null)) fill = "#2d8659";
+      else if (consistentWithAssign && state.assignment.some(a => a !== null)) fill = "#e7f5ed";
+
+      // Stroke
+      let stroke = "#c3cbd4";
+      let strokeW = 1;
+      if (state.lastLearned !== null) {
+        const lc = state.clauses.find(x => x.id === state.lastLearned);
+        if (lc && !clauseSatByMinterm(lc, m)) {
+          stroke = "#e8a735";
+          strokeW = 3;
+        }
+      }
+
+      // Create cell group
+      const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      g.setAttribute("class", "cell");
+      g.dataset.minterm = m;
+
+      const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      rect.setAttribute("x", x); rect.setAttribute("y", y);
+      rect.setAttribute("width", CELL_W - 2); rect.setAttribute("height", CELL_H - 2);
+      rect.setAttribute("fill", fill);
+      rect.setAttribute("stroke", stroke);
+      rect.setAttribute("stroke-width", strokeW);
+      g.appendChild(rect);
+
+      // Minterm label
+      const txt = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      txt.setAttribute("x", x + 6); txt.setAttribute("y", y + 14);
+      txt.setAttribute("class", "cell-label");
+      txt.setAttribute("fill", "#465a73");
+      txt.textContent = mintermStr(m);
+      g.appendChild(txt);
+
+      // Decimal
+      const dec = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      dec.setAttribute("x", x + CELL_W - 10); dec.setAttribute("y", y + 14);
+      dec.setAttribute("class", "cell-label");
+      dec.setAttribute("fill", "#8a9bb0");
+      dec.setAttribute("text-anchor", "end");
+      dec.textContent = m;
+      g.appendChild(dec);
+
+      // Dots for eliminating clauses
+      const dotY = y + CELL_H - 12;
+      let dx = x + 6;
+      for (const ci of eliminatingClauses) {
+        const c = state.clauses[ci];
+        const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        dot.setAttribute("cx", dx); dot.setAttribute("cy", dotY);
+        dot.setAttribute("r", 4);
+        dot.setAttribute("fill", clauseColor(c, ci));
+        dot.setAttribute("stroke", "#fff");
+        dot.setAttribute("stroke-width", 1);
+        g.appendChild(dot);
+        dx += 10;
+      }
+
+      // Tooltip
+      g.addEventListener("mousemove", (e) => {
+        const tt = document.getElementById("tooltip");
+        tt.style.display = "block";
+        tt.style.left = (e.pageX + 12) + "px";
+        tt.style.top = (e.pageY + 12) + "px";
+        const elimList = eliminatingClauses.map(i => "C" + state.clauses[i].id).join(", ") || "—";
+        tt.innerHTML = `
+          minterm #${m} = ${mintermStr(m)}<br>
+          x1=${bits[0]} x2=${bits[1]} x3=${bits[2]} x4=${bits[3]} x5=${bits[4]}<br>
+          被消除於: ${elimList}<br>
+          與當前賦值: ${consistentWithAssign ? "一致" : "不一致"}
+        `;
+      });
+      g.addEventListener("mouseleave", () => {
+        document.getElementById("tooltip").style.display = "none";
+      });
+
+      svg.appendChild(g);
+    }
+  }
+
+  // Legend for clauses (small color dots beside clause list)
+  // (done in clause list already with colored left border alternative)
+}
+
+// ---- Implication graph rendering ----
+function renderImplGraph() {
+  const svg = document.getElementById("impl-graph");
+  svg.innerHTML = `
+    <defs>
+      <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#465a73"/>
+      </marker>
+    </defs>
+  `;
+  if (state.trail.length === 0) {
+    svg.innerHTML += '<text x="155" y="90" text-anchor="middle" fill="#8a9bb0" font-size="11">(empty)</text>';
+    return;
+  }
+
+  // Lay out: each decision level = a column
+  const maxLvl = Math.max(...state.trail.map(t => t.level), 0);
+  const colW = 280 / (maxLvl + 1);
+  const levelCounts = {};
+  const positions = {}; // var -> {x,y}
+
+  for (const t of state.trail) {
+    const n = levelCounts[t.level] || 0;
+    levelCounts[t.level] = n + 1;
+    const x = 20 + t.level * colW + (t.level === 0 ? 10 : 0);
+    const y = 20 + n * 28;
+    positions[t.var] = { x, y, t };
+  }
+
+  // Edges: for implied nodes, edges from reason clause literals to this node
+  for (const t of state.trail) {
+    if (t.reason === null) continue;
+    const c = state.clauses.find(x => x.id === t.reason);
+    if (!c) continue;
+    const dst = positions[t.var];
+    for (const l of c.lits) {
+      if (l.v === t.var) continue;
+      const src = positions[l.v];
+      if (!src) continue;
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", src.x + 20); line.setAttribute("y1", src.y + 10);
+      line.setAttribute("x2", dst.x - 2); line.setAttribute("y2", dst.y + 10);
+      line.setAttribute("stroke", "#8a9bb0");
+      line.setAttribute("stroke-width", 1);
+      line.setAttribute("marker-end", "url(#arr2)");
+      svg.appendChild(line);
+    }
+  }
+
+  // Conflict node
+  if (state.conflictClauseId !== null) {
+    const cx = 20 + (maxLvl + 0.8) * colW;
+    const cy = 90;
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.innerHTML = `
+      <circle cx="${cx}" cy="${cy}" r="13" fill="#c8553d"/>
+      <text x="${cx}" y="${cy + 4}" fill="#fff" font-size="11" text-anchor="middle" font-weight="bold">⊥</text>
+    `;
+    svg.appendChild(g);
+    const c = state.clauses.find(x => x.id === state.conflictClauseId);
+    for (const l of c.lits) {
+      const src = positions[l.v];
+      if (!src) continue;
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", src.x + 20); line.setAttribute("y1", src.y + 10);
+      line.setAttribute("x2", cx - 12); line.setAttribute("y2", cy);
+      line.setAttribute("stroke", "#c8553d");
+      line.setAttribute("stroke-width", 1.5);
+      line.setAttribute("marker-end", "url(#arr2)");
+      svg.appendChild(line);
+    }
+  }
+
+  // Nodes
+  for (const v of Object.keys(positions)) {
+    const p = positions[v];
+    const isDecision = p.t.reason === null;
+    const fill = isDecision ? "#3a506b" : (p.t.val === 1 ? "#2d8659" : "#c8553d");
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.innerHTML = `
+      <rect x="${p.x}" y="${p.y}" width="42" height="22" rx="3" fill="${fill}" stroke="${isDecision ? "#e8a735" : "#fff"}" stroke-width="${isDecision ? 2 : 1}"/>
+      <text x="${p.x + 21}" y="${p.y + 15}" fill="#fff" font-size="10" text-anchor="middle" font-weight="600">x${v}=${p.t.val}</text>
+    `;
+    svg.appendChild(g);
+  }
+}
+
+// ============================================================
+//  Event handlers
+// ============================================================
+document.getElementById("btn-reset").onclick = reset;
+document.getElementById("btn-example").onclick = loadExample;
+document.getElementById("btn-propagate").onclick = () => {
+  propagate();
+  render();
+};
+document.getElementById("btn-analyze").onclick = analyzeConflict;
+document.getElementById("btn-backtrack").onclick = backtrackOne;
+
+document.getElementById("btn-add-clause").onclick = () => {
+  const lits = [];
+  for (let v = 1; v <= N; v++) {
+    const sel = document.getElementById(`lit-${v}`).value;
+    if (sel === "pos") lits.push({ v, neg: false });
+    else if (sel === "neg") lits.push({ v, neg: true });
+  }
+  if (lits.length === 0) {
+    log("info", "請至少選擇一個 literal");
+    return;
+  }
+  const c = { id: state.nextClauseId++, lits, learned: false };
+  state.clauses.push(c);
+  log("info", `新增 C${c.id} = ${clauseToString(c)}`);
+  // reset selects
+  for (let v = 1; v <= N; v++) document.getElementById(`lit-${v}`).value = "none";
+  render();
+};
+
+// Initial render
+render();
+log("info", "歡迎！點「載入範例」開始互動，或自行新增子句 → Decide → Propagate");
+</script>
+</body>
+</html>
